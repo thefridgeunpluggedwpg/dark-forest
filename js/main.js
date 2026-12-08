@@ -74,6 +74,7 @@ function tap(x, y) {
     if (!hut) for (const tr of sim.tribes) if (tr.alive && !tr.outcasts && tr.huts.length && Math.hypot(h.x - tr.cx, h.z - tr.cz) < 11) hut = { kind: 'hut', alive: true, h: tr.huts[0], tr, name: tr.name + ' hut' }; // v0.12: tap anywhere in a village to trade
     if (hut) select(hut, false); else if (Math.abs(h.x - m.x) < 10 && h.z > m.z - 12 && h.z < m.z + 10) select({ kind: 'house', alive: true, name: '83 Kingsway' }, false); else select(null); } return; }
   const h = toWorld(x, y); if (!world.inb(h.x | 0, h.z | 0)) return;
+  if (mode.startsWith('storm:')) { placeStorm(mode.slice(6), h.x, h.z); return; }
   if (mode === 'spawn') { const e = sim.godSpawn(h.x, h.z); select(e, false); }
   else if (mode === 'spawnP') { const e = sim.godPenguin(h.x, h.z); if (e) select(e, false); }
   else if (mode === 'spawnV') { const e = sim.godVampire(h.x, h.z); if (e) select(e, false); }
@@ -89,10 +90,21 @@ $('#hideAll').onclick = () => { $('#ui').classList.toggle('hideall'); $('#hideAl
 let speed = 1; function setSpeed(s) { speed = s; document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('on', +b.dataset.speed === s)); }
 document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => setSpeed(+b.dataset.speed));
 const HINTS = { select: 'Tap a creature to follow it. Tap it again and drag to pick it up and move it, or press and hold any creature — or a berry bush, log pile or stone — to pick it up, then drag and let go to drop it. Tap a village to trade. Drag to pan; wheel or pinch to zoom; two fingers to pan.', spawn: 'Tap the ground to place a new Thronglet.', spawnP: 'Tap the ground to place a penguin (max 10 — one per mansion bedroom).', spawnV: 'Tap the ground to summon a vampire. It lives at 83 Kingsway (vampire rooms are separate from the 10 penguin bedrooms). By day it returns home.' };
-document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { mode = b.dataset.mode; document.querySelectorAll('[data-mode]').forEach(o => o.classList.toggle('on', o === b)); $('#modeHint').textContent = HINTS[mode] || `Tap the ground to drop ${mode.slice(5)}.`; });
+// v0.14.5: pressing 👆 Select a second time (already in Select mode) deselects: the info box closes and nothing is forced to stay selected
+function setToolMode(m) { mode = m; document.querySelectorAll('[data-mode]').forEach(o => o.classList.toggle('on', o.dataset.mode === m)); document.querySelectorAll('#godDis [data-dis]').forEach(o => o.classList.toggle('placing', m === 'storm:' + o.dataset.dis)); canvas.style.cursor = m.startsWith('storm:') ? 'crosshair' : ''; $('#modeHint').textContent = HINTS[m] || (m.startsWith('storm:') ? `Tap the map where the ${m.slice(6)} should form. Tap ${m === 'storm:tornado' ? '🌪' : '🌀'} again to cancel.` : `Tap the ground to drop ${m.slice(5)}.`); }
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { const m = b.dataset.mode;
+  if (m === 'select' && mode === 'select') { if (selected || cam.follow) { select(null); cam.follow = null; updateFollowUI(); try { navigator.vibrate && navigator.vibrate(8); } catch (_) { } $('#modeHint').textContent = 'Nothing selected. ' + HINTS.select; } return; }
+  setToolMode(m); });
 // v0.14.1 / v0.14.2: God-menu disaster buttons — trigger now, guarded + cooldown in sim.godDisaster(); storms hit the selected village if it suits; Wreck village aims at selected or nearest and reliably flattens its walls
-function godDisUI() { if (!sim) return; document.querySelectorAll('#godDis [data-dis]').forEach(b => { const st = sim.godDisasterState(b.dataset.dis); b.disabled = !st.ready; b.title = st.ready ? b.dataset.tip : st.why; }); }
-document.querySelectorAll('#godDis [data-dis]').forEach(b => { b.dataset.tip = b.title; b.onclick = () => { const kind = b.dataset.dis, pref = selected && selected.tr ? selected.tr.id : (selected && selected.kind === 'hut' && selected.tr ? selected.tr.id : null);
+function godDisUI() { if (!sim) return; document.querySelectorAll('#godDis [data-dis]').forEach(b => { const st = sim.godDisasterState(b.dataset.dis); b.disabled = !st.ready; b.title = st.ready ? b.dataset.tip : st.why; if (!st.ready && mode === 'storm:' + b.dataset.dis) { setToolMode('select'); $('#modeHint').textContent = st.why + '.'; } }); }
+// v0.14.5: 🌀 Hurricane / 🌪 Tornado = pick the storm, then tap the map (or the minimap) to drop it right there. Tap the button again to cancel.
+function placeStorm(kind, x, z) { const r = sim.godPlaceStorm(kind, x, z); if (!r.ok) { $('#modeHint').textContent = r.why + '.'; godDisUI(); return false; }
+  setToolMode('select'); cam.follow = null; updateFollowUI(); cam.dist = Math.max(cam.dist, kind === 'hurricane' ? 120 : 50);
+  try { audio.place(); navigator.vibrate && navigator.vibrate([30, 50, 60]); } catch (_) { }
+  $('#modeHint').textContent = kind === 'tornado' ? 'Tornado forming where you tapped — it will drift across the land.' : 'Hurricane forming where you tapped — it will sweep across the map.'; godDisUI(); return true; }
+document.querySelectorAll('#godDis [data-dis]').forEach(b => { b.dataset.tip = b.title; b.onclick = () => { const kind = b.dataset.dis;
+  if (kind === 'hurricane' || kind === 'tornado') { if (mode === 'storm:' + kind) { setToolMode('select'); return; } const st = sim.godDisasterState(kind); if (!st.ready) { $('#modeHint').textContent = st.why + '.'; godDisUI(); return; } setToolMode('storm:' + kind); try { navigator.vibrate && navigator.vibrate(10); } catch (_) { } return; }
+  const pref = selected && selected.tr ? selected.tr.id : (selected && selected.kind === 'hut' && selected.tr ? selected.tr.id : null);
   const r = sim.godDisaster(kind, pref, { x: cam.tx, z: cam.tz }); if (!r.ok) { $('#modeHint').textContent = r.why + '.'; godDisUI(); return; }
   b.classList.remove('fired'); void b.offsetWidth; b.classList.add('fired');
   cam.follow = null; updateFollowUI(); cam.tx = r.x; cam.tz = r.z + (kind === 'volcano' ? 10 : 0); cam.dist = kind === 'volcano' ? Math.max(cam.dist, 110) : kind === 'hurricane' ? Math.max(cam.dist, 90) : Math.min(Math.max(cam.dist, 40), 60);
@@ -159,13 +171,13 @@ const DT = 1000 / TPS;
 const BANNER = (() => { const b = document.createElement('div'); b.id = 'eventBanner'; b.className = 'hidden'; document.body.appendChild(b); let tm = 0, at = null;
   b.addEventListener('pointerdown', ev => { ev.stopPropagation(); if (at) { cam.follow = null; cam.tx = at[0]; cam.tz = at[1]; if (cam.dist > 60) cam.dist = 60; } b.classList.add('hidden'); });
   return { show(ev) { b.textContent = ev.text; b.dataset.kind = ev.kind; at = ev.x != null ? [ev.x, ev.z] : null; b.classList.remove('hidden'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); clearTimeout(tm); tm = setTimeout(() => b.classList.add('hidden'), /warn/.test(ev.kind) ? 9000 : 6000); } }; })();
-function showEvent(ev) { BANNER.show(ev); try { if (/warn|erupt$|tornado$|hurricane$/.test(ev.kind)) audio.rumble(/warn/.test(ev.kind)); else if (ev.kind === 'settle') audio.place(); else if (ev.kind === 'repaired') audio.pickup(); } catch (_) {} }
+function showEvent(ev) { BANNER.show(ev); if (/^(tornado|hurricane)(-warn)?$/.test(ev.kind)) { try { navigator.vibrate && navigator.vibrate(ev.kind.endsWith('warn') ? [25, 40, 25] : [60, 40, 90]); } catch (_) { } } try { if (/warn|erupt$|tornado$|hurricane$/.test(ev.kind)) audio.rumble(/warn/.test(ev.kind)); else if (ev.kind === 'settle') audio.place(); else if (ev.kind === 'repaired') audio.pickup(); } catch (_) {} }
 // ===== v0.11 mini-map with village names =====
 const MM = (() => { const c = document.createElement('canvas'); c.id = 'minimap'; c.width = c.height = 512; document.body.appendChild(c); const g = c.getContext('2d');
   const base = document.createElement('canvas'); base.width = base.height = 256; const bg = base.getContext('2d'); let builtFor = null; const build = () => { builtFor = world; const id = bg.createImageData(256, 256), COL = ['#1d3f5e', '#c9b77a', '#5f8a3a', '#2f5a2a', '#4a5a3a', '#6d7058', '#24507a', '#6a6258', '#3a2f3e'];
   for (let z = 0; z < 256; z++) for (let x = 0; x < 256; x++) { const k = (z * 2) * 512 + x * 2, rg = world.region[k], col = world.water[k] ? (rg === 0 ? '#1d3f5e' : '#2b5f8a') : COL[rg] || '#4a6a3a', n = parseInt(col.slice(1), 16), i = (z * 256 + x) * 4; const sh = ((x * 7 + z * 13) % 5) - 2; id.data[i] = ((n >> 16) & 255) + sh * 3; id.data[i + 1] = ((n >> 8) & 255) + sh * 3; id.data[i + 2] = (n & 255) + sh * 2; id.data[i + 3] = 255; }
   bg.putImageData(id, 0, 0); };
-  c.addEventListener('pointerdown', ev => { const r = c.getBoundingClientRect(); cam.follow = null; cam.tx = (ev.clientX - r.left) / r.width * 512; cam.tz = (ev.clientY - r.top) / r.height * 512; ev.stopPropagation(); });
+  c.addEventListener('pointerdown', ev => { const r = c.getBoundingClientRect(); if (mode.startsWith('storm:')) { ev.stopPropagation(); placeStorm(mode.slice(6), (ev.clientX - r.left) / r.width * 512, (ev.clientY - r.top) / r.height * 512); return; } cam.follow = null; cam.tx = (ev.clientX - r.left) / r.width * 512; cam.tz = (ev.clientY - r.top) / r.height * 512; ev.stopPropagation(); });
   let lastT = 0; return { draw(now) { if (!world || !sim || now - lastT < 400) return; lastT = now; if (builtFor !== world) build(); g.imageSmoothingEnabled = false; g.drawImage(base, 0, 0, 512, 512); const m = world.mansion;
     g.fillStyle = '#b02030'; g.fillRect(m.x - 6, m.z - 6, 12, 12); g.strokeStyle = '#ffd0d0'; g.lineWidth = 2; g.strokeRect(m.x - 6, m.z - 6, 12, 12);
     for (const v of sim.ents) if (v.kind === 'v' && v.alive && !v.inMansion && !v.hideout) { g.fillStyle = v.batHome ? '#c080ff' : '#ff4040'; g.fillRect(v.x - 3, v.z - 3, 6, 6); }
@@ -181,7 +193,7 @@ const MM = (() => { const c = document.createElement('canvas'); c.id = 'minimap'
       g.fillStyle = '#fff4d0'; g.fillText(tr.name, L.x, L.y + 1); }
     // v0.14 hazards: eruption danger zone and the storm's path
     if (sim.erupt) { const E = sim.erupt; g.save(); g.setLineDash([16, 10]); g.lineWidth = 7; g.strokeStyle = E.phase === 'warn' && (now / 300 | 0) % 2 ? '#ffd040' : '#ff6a1a'; g.fillStyle = 'rgba(255,90,20,0.22)'; g.beginPath(); g.arc(E.x, E.z, E.R, 0, 6.3); g.fill(); g.stroke(); g.restore(); }
-    if (sim.wx) { const S = sim.wx, r = Math.max(10, S.R); g.save(); g.strokeStyle = S.kind === 'tornado' ? '#e8e0d0' : '#bfe3ff'; g.lineWidth = 4; g.beginPath(); for (let i = 0; i < 40; i++) { const a = i * 0.45 - now / 400, rr = r * i / 40; g.lineTo(S.x + Math.cos(a) * rr, S.z + Math.sin(a) * rr); } g.stroke(); g.restore(); }
+    if (sim.wx) { const S = sim.wx, r = Math.max(10, S.R); g.save(); { const gr = g.createRadialGradient(S.x, S.z, 0, S.x, S.z, r); gr.addColorStop(0, S.kind === 'tornado' ? 'rgba(210,200,185,0.45)' : 'rgba(190,225,255,0.35)'); gr.addColorStop(1, 'rgba(190,225,255,0)'); g.fillStyle = gr; g.beginPath(); g.arc(S.x, S.z, r, 0, 6.3); g.fill(); } g.strokeStyle = S.kind === 'tornado' ? '#e8e0d0' : '#bfe3ff'; g.lineWidth = 4; g.beginPath(); for (let i = 0; i < 40; i++) { const a = i * 0.45 - now / 400, rr = r * i / 40; g.lineTo(S.x + Math.cos(a) * rr, S.z + Math.sin(a) * rr); } g.stroke(); g.restore(); }
     const hw = innerWidth / cam.scale / 2, hh = innerHeight / cam.scale / 2; g.strokeStyle = '#ffe9a8'; g.lineWidth = 3; g.strokeRect(cam.tx - hw, cam.tz - hh, hw * 2, hh * 2); } }; })();
 window.MM = MM;
 function loop(now) {
@@ -193,7 +205,7 @@ function loop(now) {
   if (now - fpsT > 1000) { fps = frames * 1000 / (now - fpsT); frames = 0; fpsT = now; $('#stFps').textContent = fps.toFixed(0) + ' fps'; updateTop(); renderInspector(); godDisUI(); audio.setMood(sim.dayAmt(), !!sim.storm); window.DF.fps = fps; if (!window.DF.lockScale && fps < 32 && renderScale > 1) { renderScale = Math.max(1, renderScale - 0.25); resize(); } }
 }
 $('#btnLabels').onclick = () => { R.showLabels = !R.showLabels; $('#btnLabels').classList.toggle('on', R.showLabels); };
-window.__audio = audio; window.DF = { get held() { return held; }, cam, renderer: R, get speed() { return speed; }, setSpeed, select, flushChunks, setMode: m => document.querySelector(`[data-mode="${m}"]`)?.click(),
+window.__audio = audio; window.DF = { version: '0.14.5-preview', get held() { return held; }, cam, renderer: R, get speed() { return speed; }, setSpeed, select, flushChunks, setMode: m => document.querySelector(`[data-mode="${m}"]`)?.click(), get mode() { return mode; }, get selected() { return selected; }, toWorld,
   selectedName: () => selected && selected.name, screenOf, fast(n) { for (let i = 0; i < n; i++) sim.step(); }, setScale(s) { renderScale = s; window.DF.lockScale = true; resize(); }, reset };
 reset(42); resize(); if (innerHeight < 500) { $('#tools').classList.add('collapsed'); $('#log').classList.add('collapsed'); }
 document.fonts?.load?.('16px "Pixelify Sans"'); document.fonts?.load?.('20px "Jacquard 12"');

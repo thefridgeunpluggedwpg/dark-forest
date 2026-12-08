@@ -42,7 +42,7 @@ button:active,button.on{background:linear-gradient(180deg,#b8742e,#8a4e1c);color
   #topbar .body{flex-wrap:nowrap;overflow-x:auto;touch-action:pan-x;scrollbar-width:none}
   #topbar .title{display:none}
   #log{width:min(330px,38vw)}#logList{font-size:12px;max-height:calc(100vh - 124px)}
-  #insp{width:min(310px,40vw);max-height:calc(100vh - 124px);font-size:12px}
+  #insp{left:calc(max(6px,env(safe-area-inset-left)) + 212px);width:min(310px,40vw);max-height:calc(100vh - 124px);font-size:12px} /* v0.14.5: sits beside the God tools instead of on top of them, so the Select button stays tappable to deselect */
   #tools{width:200px;max-height:calc(100vh - 70px);overflow:auto}
   .hdr{font-size:20px}
 }
@@ -81,3 +81,5 @@ html,body{overscroll-behavior:none;overflow:hidden;position:fixed;inset:0;-webki
 #godDis button[data-dis="volcano"]{border-color:#8a2a10}#godDis button[data-dis="hurricane"]{border-color:#2a5a7a}#godDis button[data-dis="tornado"]{border-color:#5a5a50}#godDis button[data-dis="wreck"]{border-color:#8a2010;background:rgba(80,16,8,.35)}
 #godDis button:disabled{opacity:.5;filter:grayscale(.55);cursor:not-allowed}
 #godDis button.fired{animation:dfFire .5s ease-out}@keyframes dfFire{0%{box-shadow:0 0 0 0 rgba(255,140,40,.9)}100%{box-shadow:0 0 0 10px rgba(255,140,40,0)}}
+
+#godDis button.placing{background:rgba(60,110,150,.55);box-shadow:0 0 0 2px #9fd0ff inset;animation:dfPlacing 1s ease-in-out infinite}@keyframes dfPlacing{50%{box-shadow:0 0 0 2px #fff inset,0 0 10px 2px rgba(159,208,255,.8)}}

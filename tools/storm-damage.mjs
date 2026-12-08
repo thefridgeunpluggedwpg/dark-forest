@@ -1,4 +1,4 @@
-// v0.14.4 headless check: god-mode hurricane, tornado, volcano and Wreck village
+// v0.14.5 headless check (also covers godPlaceStorm: tap-to-place storms): god-mode hurricane, tornado, volcano and Wreck village
 // smash wall segments AND huts, set the vulnerable state, then repairs restore the ring.
 import { World, B, W } from '../js/world.js';
 import { Sim, DAY } from '../js/sim.js';
@@ -48,7 +48,7 @@ function clearCool(s) {
   s.nextStorm = s.tick + 1e7; s.nextEruption = s.tick + 1e7;
 }
 
-console.log('Dark Forest v0.14.4 storm-damage test (seed 42)');
+console.log('Dark Forest v0.14.5 storm-damage test (seed 42)');
 const s = new Sim(new World(42), 42);
 s.nextEruption = 1e9; s.nextStorm = 1e9;
 // step far enough that tribes exist and huts are placed
@@ -99,6 +99,26 @@ for (const kind of ['tornado', 'hurricane']) {
   else ok(`${kind} walls restored`);
   results[kind] = { target: T.name, broken: hurt.broken, cells: hurt.cells, missing: hurt.missing, vuln: VULN.DELAY, repairedTicks: took };
 }
+
+// --- v0.14.5: tap-to-place storms (godPlaceStorm) dropped on a village must still smash walls AND huts ---
+for (const kind of ['tornado', 'hurricane']) {
+  clearCool(s); finishWalls(s); morning(s);
+  const T = s.villages().filter(t => t.wall && t.wall.done)[0], hb = T.huts.length;
+  const r = s.godPlaceStorm(kind, T.cx + 3, T.cz - 2);
+  console.log(`\n== placed ${kind} on ${T.name} ==`, r.ok ? JSON.stringify({ x: +r.x.toFixed(1), z: +r.z.toFixed(1) }) : r.why);
+  if (!r.ok) { fail(`placed ${kind} failed: ${r.why}`); continue; }
+  const S0 = s.wx; if (!S0 || !S0.placed || S0.sx !== T.cx + 3 || S0.sz !== T.cz - 2) fail(`placed ${kind}: not created at the tapped spot`); else ok(`placed ${kind} starts exactly at the tapped spot`);
+  if (kind === 'hurricane' && S0.R < 60) fail('hurricane radius too small: ' + S0.R); else if (kind === 'hurricane') ok(`hurricane R=${S0.R} tiles`);
+  let n = 0, moved = 0; const x0 = S0.x, z0 = S0.z; while (s.wx && n++ < 3000) { s.step(); if (s.wx) moved = Math.max(moved, Math.hypot(s.wx.x - x0, s.wx.z - z0)); }
+  const hurt = s.wallHurt(T);
+  console.log('  wall', JSON.stringify(hurt), 'huts', hb, '->', T.huts.length, 'travelled', moved.toFixed(0), 'tiles in', n, 'ticks');
+  if (hurt.broken < Math.ceil(hurt.cells * 0.5)) fail(`placed ${kind}: only ${hurt.broken}/${hurt.cells} segments broken`); else ok(`placed ${kind} broke ${hurt.broken}/${hurt.cells} segments`);
+  if (hb - T.huts.length < 1) fail(`placed ${kind}: smashed no huts`); else ok(`placed ${kind} smashed ${hb - T.huts.length}/${hb} huts`);
+  if (moved < 60) fail(`placed ${kind}: only moved ${moved.toFixed(0)} tiles`); else ok(`placed ${kind} travelled ${moved.toFixed(0)} tiles across the map`);
+  if (s.godPlaceStorm(kind, 0, 0).ok) fail('out-of-bounds placement accepted'); else ok('out-of-bounds placement refused');
+}
+// guard: a second storm cannot be placed while one is raging
+clearCool(s); { const a = s.godPlaceStorm('tornado', 250, 250), b = s.godPlaceStorm('hurricane', 100, 100); if (!a.ok || b.ok) fail('second storm placed while one is active'); else ok('only one storm at a time'); clearCool(s); }
 
 // --- Wreck village: park on selected/nearest and smash ---
 clearCool(s); finishWalls(s); morning(s);

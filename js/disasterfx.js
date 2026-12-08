@@ -1,14 +1,16 @@
-// Dark Forest v0.14.2 — procedural visuals for js/disasters.js (no image files): eruption danger ring, lava bombs and ash,
+// Dark Forest v0.14.5 (storms: big soft translucent tornado + hurricane, no hard outlines) / v0.14.2 — procedural visuals for js/disasters.js (no image files): eruption danger ring, lava bombs and ash,
 // tornado funnel, hurricane spiral, wall debris / repair dust, evacuee packs, and village name tags (pop-in for new settlements).
 import { P, cv } from './art.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const hsh = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+function puff(col) { const c = cv(96, 96), g = c.getContext('2d'), gr = g.createRadialGradient(48, 48, 0, 48, 48, 48); gr.addColorStop(0, `rgba(${col},1)`); gr.addColorStop(0.45, `rgba(${col},0.85)`); gr.addColorStop(0.75, `rgba(${col},0.35)`); gr.addColorStop(1, `rgba(${col},0)`); g.fillStyle = gr; g.fillRect(0, 0, 96, 96); return c; } // fuller, softer-edged storm-cloud ball (v0.14.5)
 function blob(col) { const c = cv(64, 64), g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, `rgba(${col},1)`); gr.addColorStop(0.45, `rgba(${col},0.6)`); gr.addColorStop(1, `rgba(${col},0)`); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return c; }
 const easeBack = x => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
 
 export const DisasterFX = {
   // world-space pass (call with the world transform already set)
   disasterWorld(ctx, sim, V) { const { t, dt, k, inView } = V; this.dfx = this.dfx || []; this.bombs = this.bombs || [];
+    if (!this.puffL) { this.puffL = puff('236,240,246'); this.puffD = puff('52,56,68'); this.puffT = puff('96,86,76'); this.puffK = puff('38,34,32'); }
     if (!this.blobD) { this.blobD = blob('46,48,56'); this.blobL = blob('226,230,236'); this.blobA = blob('120,110,104'); this.blobO = blob('255,140,50'); }
     // --- sim fx queue: wall debris + repair dust ---
     if (this._fxSim !== sim) { this._fxSim = sim; this._fxTick = sim.tick; this.dfx.length = 0; this.bombs.length = 0; }
@@ -29,9 +31,9 @@ export const DisasterFX = {
     // --- storms ---
     const S = sim.wx;
     if (S) { const el = sim.tick - S.start, X = S.x * P, Z = S.z * P;
-      if (S.phase === 'warn') { const g = clamp(el / 150, 0, 1), RR = (S.kind === 'tornado' ? 9 : 26) * P * (0.4 + 0.6 * g);
+      if (S.phase === 'warn') { const g = clamp(el / ((S.warn ?? 120) + 30), 0, 1), RR = (S.kind === 'tornado' ? 13 : S.R * 0.55) * P * (0.4 + 0.6 * g);
         ctx.save(); for (let i = 0; i < 26; i++) { const a = t * (S.kind === 'tornado' ? 1.6 : 0.5) + i * 0.97, r = RR * (0.15 + 0.85 * hsh(i, 3)), sz = RR * (0.35 + 0.3 * hsh(i, 5)); ctx.globalAlpha = 0.42 * g; ctx.drawImage(this.blobD, X + Math.cos(a) * r - sz, Z - (S.kind === 'tornado' ? 5 * P : 0) + Math.sin(a) * r * 0.6 - sz, sz * 2, sz * 2); } ctx.restore(); }
-      else if (S.kind === 'tornado') this.tornado(ctx, X, Z, t, S);
+      else if (S.kind === 'tornado') this.tornado(ctx, X, Z, t, S, inView);
       else this.hurricane(ctx, X, Z, t, S, inView); }
     // --- particles ---
     for (let i = this.dfx.length - 1; i >= 0; i--) { const p = this.dfx[i]; p.life -= dt; if (p.life <= 0) { this.dfx.splice(i, 1); continue; }
@@ -40,26 +42,36 @@ export const DisasterFX = {
       if (p.k === 'repair') { const r = Math.round(2 + (0.9 - p.life) * 4); ctx.globalAlpha = clamp(p.life, 0, 1) * 0.7; ctx.fillStyle = p.c; ctx.fillRect(Math.round(p.x * P) - r, Math.round(p.z * P) - r, r * 2, r * 2 - 1); ctx.globalAlpha = 1; }
       else { ctx.fillStyle = p.c; const s2 = p.k === 'debris' ? 2 : p.k === 'ash' ? 3 : 1; ctx.fillRect(Math.round(p.x * P), Math.round(p.z * P), s2, s2); } }
     if (this.dfx.length > 600) this.dfx.splice(0, this.dfx.length - 600); },
-  tornado(ctx, X, Z, t, S) { const H = 7 * P, N = 22; ctx.save();
-    ctx.fillStyle = 'rgba(30,26,20,0.3)'; ctx.beginPath(); ctx.ellipse(X, Z + 2, 2.8 * P, 0.9 * P, 0, 0, 6.283); ctx.fill();
-    for (let i = 0; i < 16; i++) { const a = t * 5 + i * 0.8, r = (1.2 + (i % 4) * 0.45) * P; ctx.globalAlpha = 0.45; ctx.drawImage(this.blobA, X + Math.cos(a) * r - 12, Z + Math.sin(a) * r * 0.35 - 7, 24, 14); }
-    const sw = f => Math.sin(t * 2.6 + f * 3.5 + S.seed) * f * 0.9 * P, wd = f => (0.3 + f * f * 2.3) * P;
-    // body: solid silhouette with a lit right side and a shadowed left side
-    ctx.globalAlpha = 0.92; ctx.beginPath(); for (let i = 0; i <= N; i++) { const f = i / N; ctx.lineTo(X + sw(f) + wd(f), Z - f * H); } for (let i = N; i >= 0; i--) { const f = i / N; ctx.lineTo(X + sw(f) - wd(f), Z - f * H); } ctx.closePath();
-    const g = ctx.createLinearGradient(X - 2.6 * P, 0, X + 2.6 * P, 0); g.addColorStop(0, '#3e3a36'); g.addColorStop(0.45, '#6a655e'); g.addColorStop(0.7, '#8c867c'); g.addColorStop(1, '#5a554f'); ctx.fillStyle = g; ctx.fill();
-    ctx.strokeStyle = 'rgba(28,24,20,0.8)'; ctx.lineWidth = 1; ctx.stroke(); ctx.clip();
-    // spinning bands
-    ctx.globalAlpha = 0.5; for (let i = 0; i < N; i++) { const f = i / N, y = Z - f * H, w = wd(f), ph = ((t * 2.2 + i * 0.23) % 1); ctx.fillStyle = '#b4ada2'; ctx.fillRect(Math.round(X + sw(f) - w + ph * 2 * w), Math.round(y - 2), Math.max(1, Math.round(w * 0.25)), 2); ctx.fillStyle = '#2e2a26'; ctx.fillRect(Math.round(X + sw(f) - w + ((ph + 0.5) % 1) * 2 * w), Math.round(y - 3), 1, 3); }
-    ctx.restore(); ctx.save();
-    for (let i = 0; i < 10; i++) { const a = t * 1.2 + i * 0.63, r = (1.5 + hsh(i, 9) * 2.5) * P; ctx.globalAlpha = 0.55; ctx.drawImage(i % 3 ? this.blobA : this.blobD, X + sw(1) + Math.cos(a) * r - 2.5 * P, Z - H + Math.sin(a) * r * 0.3 - 1.6 * P, 5 * P, 3.2 * P); }
-    ctx.globalAlpha = 1; for (let j = 0; j < 30; j++) { const f = (j % 10) / 10, a = t * (7 - f * 3) + j * 2.4, r = wd(f) + 3 + (j % 3) * 2; const px = X + sw(f) + Math.cos(a) * r, front = Math.sin(a) > 0; if (!front && j % 2) continue; ctx.fillStyle = j % 3 ? '#5e3a1f' : j % 2 ? '#3a5a2a' : '#8a6a4a'; ctx.fillRect(Math.round(px), Math.round(Z - f * H * 0.85 + Math.sin(a) * 2), j % 4 ? 2 : 3, 2); }
+  // v0.14.5: tornado = a tall, wide, soft funnel built from hundreds of translucent dust/cloud puffs (no outline, no flat fill), swaying and
+  // spinning, with a dark ragged cloud base overhead, a churning dust skirt on the ground and flying debris. ~16 tiles wide at the top, ~22 tall.
+  tornado(ctx, X, Z, t, S, inView) { if (inView && !inView(X / P, Z / P - 11, 24)) return; const H = 22 * P, N = 40, seed = S.seed || 0; ctx.save();
+    const sw = f => (Math.sin(t * 1.5 + f * 3.1 + seed) * 2.6 + Math.sin(t * 0.8 + f * 1.4 + seed * 2) * 1.8) * f * P, wd = f => (1.1 + Math.pow(f, 1.4) * 7.4) * P;
+    // churning dust skirt on the ground (ragged, never a clean ellipse)
+    for (let i = 0; i < 26; i++) { const a = t * 1.9 + i * 0.93, r = (1.5 + 8 * hsh(i, 11)) * P, sz = (2.4 + 2.4 * hsh(i, 12)) * P; ctx.globalAlpha = 0.28 + 0.14 * hsh(i, 13); ctx.drawImage(i % 3 ? this.puffT : this.puffK, X + Math.cos(a) * r - sz, Z + Math.sin(a) * r * 0.42 - sz * 0.7, sz * 2, sz * 1.4); }
+    // funnel body: layered swirling puffs, widest at the top
+    for (let i = 0; i <= N; i++) { const f = i / N, y = Z - f * H, w = wd(f), cx = X + sw(f);
+      for (let k2 = 0; k2 < 4; k2++) { const a = t * (5.4 - 2.4 * f) + i * 0.9 + k2 * 1.57, ox = Math.cos(a) * w * 0.55, oy = Math.sin(a) * w * 0.15, sz = w * (0.7 + 0.5 * hsh(i, k2 + 20));
+        ctx.globalAlpha = (0.2 + 0.14 * (1 - f)) * (Math.sin(a) > 0 ? 1.2 : 0.8) * (0.75 + 0.25 * hsh(i, k2 + 50)); ctx.drawImage((i + k2) % 3 ? this.puffT : this.puffK, cx + ox - sz, y + oy - sz * 0.8, sz * 2, sz * 1.6); } }
+    // dark ragged storm cloud overhead
+    for (let i = 0; i < 20; i++) { const a = t * 0.7 + i * 0.4 + seed, r = (2.5 + 7 * hsh(i, 31)) * P, sz = (3 + 3.2 * hsh(i, 32)) * P; ctx.globalAlpha = 0.4; ctx.drawImage(i % 3 ? this.puffD : this.puffK, X + sw(1) + Math.cos(a) * r - sz, Z - H + Math.sin(a) * r * 0.38 - sz * 0.7, sz * 2, sz * 1.4); }
+    // debris specks flung round the funnel
+    ctx.globalAlpha = 1; for (let j = 0; j < 56; j++) { const f = (j % 14) / 14, a = t * (6.5 - f * 3) + j * 2.4, r = wd(f) * (0.9 + 0.7 * hsh(j, 41)); if (Math.sin(a) < 0 && j % 2) continue; ctx.fillStyle = j % 3 ? '#5e3a1f' : j % 2 ? '#3a5a2a' : '#8a6a4a'; ctx.fillRect(Math.round(X + sw(f) + Math.cos(a) * r), Math.round(Z - f * H * 0.9 + Math.sin(a) * r * 0.2), j % 4 ? 2 : 3, 2); }
     ctx.restore(); },
-  hurricane(ctx, X, Z, t, S, inView) { const R = S.R * P; ctx.save();
-    const gr = ctx.createRadialGradient(X, Z, 0, X, Z, R * 1.15); gr.addColorStop(0, 'rgba(30,40,60,0.10)'); gr.addColorStop(0.7, 'rgba(30,40,60,0.22)'); gr.addColorStop(1, 'rgba(30,40,60,0)'); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(X, Z, R * 1.15, 0, 6.283); ctx.fill();
-    const rot = -t * 0.55 + S.seed; for (let arm = 0; arm < 4; arm++) for (let j = 0; j < 34; j++) { const f = j / 33, a = rot + arm * Math.PI / 2 + f * 3.4, r = (0.1 + f * 0.95) * R, sz = (1.6 + f * 5.5) * P;
-      ctx.globalAlpha = 0.3 * (1 - f * 0.45); ctx.drawImage(arm % 2 ? this.blobL : this.blobD, X + Math.cos(a) * r - sz, Z + Math.sin(a) * r - sz, sz * 2, sz * 2); }
-    ctx.globalAlpha = 0.55; ctx.fillStyle = '#18202c'; ctx.beginPath(); ctx.arc(X, Z, 0.07 * R, 0, 6.283); ctx.fill();
-    ctx.globalAlpha = 0.55; ctx.strokeStyle = '#c8d4e8'; ctx.lineWidth = 1; ctx.beginPath(); for (let i = 0; i < 140; i++) { const a = hsh(i, 1) * 6.283, r = Math.sqrt(hsh(i, 2)) * R, ph = (t * 1.4 + hsh(i, 3)) % 1, x = X + Math.cos(a) * r - ph * 10, y = Z + Math.sin(a) * r + ph * 24; ctx.moveTo(x, y); ctx.lineTo(x - 3, y + 9); } ctx.stroke();
+  // v0.14.5: hurricane = a huge swirling cloud system (diameter about 2 x S.R tiles) of translucent spiral arms with a ragged perimeter, a clear eye,
+  // a brighter eyewall and slanting rain. Only the parts on screen are drawn.
+  hurricane(ctx, X, Z, t, S, inView) { const R = S.R * P, seed = S.seed || 0; ctx.save();
+    // ragged dark mass under the arms: ring of big soft lumps at jittered radii instead of one perfect disc
+    for (let i = 0; i < 30; i++) { const a = i / 30 * 6.283 + hsh(i, 61) * 0.2 + t * 0.03, r = R * (0.3 + 0.62 * hsh(i, 62)), sz = R * (0.2 + 0.16 * hsh(i, 63)), x = X + Math.cos(a) * r, z = Z + Math.sin(a) * r; if (inView && !inView(x / P, z / P, sz / P)) continue; ctx.globalAlpha = 0.34; ctx.drawImage(this.puffD, x - sz, z - sz, sz * 2, sz * 2); }
+    const ARMS = 5, rot = -t * 0.45 + seed;
+    for (let arm = 0; arm < ARMS; arm++) for (let j = 0; j < 40; j++) { const f = j / 39, h = hsh(arm * 50 + j, 6), a = rot + arm * 6.283 / ARMS + f * 3.9 + (hsh(arm * 50 + j, 4) - 0.5) * 0.3, r = (0.13 + f * 0.9) * R * (1 + (hsh(arm * 50 + j, 5) - 0.5) * 0.14), sz = R * (0.05 + 0.085 * f) * (0.8 + 0.5 * h), x = X + Math.cos(a) * r, z = Z + Math.sin(a) * r;
+      if (inView && !inView(x / P, z / P, sz / P)) continue; ctx.globalAlpha = (0.5 - f * 0.22) * (0.65 + 0.35 * h); ctx.drawImage(this.puffL, x - sz, z - sz, sz * 2, sz * 2); }
+    // second, darker weave between the bright arms
+    for (let arm = 0; arm < ARMS; arm++) for (let j = 0; j < 26; j++) { const f = j / 25, h = hsh(arm * 70 + j, 8), a = rot + (arm + 0.5) * 6.283 / ARMS + f * 3.9, r = (0.16 + f * 0.8) * R, sz = R * (0.04 + 0.06 * f) * (0.8 + 0.5 * h), x = X + Math.cos(a) * r, z = Z + Math.sin(a) * r;
+      if (inView && !inView(x / P, z / P, sz / P)) continue; ctx.globalAlpha = 0.3; ctx.drawImage(this.puffD, x - sz, z - sz, sz * 2, sz * 2); }
+    // eyewall: bright thick ring round a calmer eye
+    for (let i = 0; i < 18; i++) { const a = -t * 0.6 + i / 18 * 6.283 + hsh(i, 71) * 0.3, r = R * (0.1 + 0.035 * hsh(i, 72)), sz = R * (0.07 + 0.03 * hsh(i, 73)); ctx.globalAlpha = 0.6; ctx.drawImage(this.puffL, X + Math.cos(a) * r - sz, Z + Math.sin(a) * r - sz, sz * 2, sz * 2); }
+    // slanting rain, only where you can see it
+    ctx.globalAlpha = 0.5; ctx.strokeStyle = '#d6e2f4'; ctx.lineWidth = 1; ctx.beginPath(); for (let i = 0; i < 320; i++) { const a = hsh(i, 1) * 6.283, r = Math.sqrt(hsh(i, 2)) * R * 0.95, ph = (t * 1.4 + hsh(i, 3)) % 1, x = X + Math.cos(a) * r - ph * 10, y = Z + Math.sin(a) * r + ph * 24; if (inView && !inView(x / P, y / P, 2)) continue; ctx.moveTo(x, y); ctx.lineTo(x - 3, y + 9); } ctx.stroke();
     ctx.restore(); },
   // evacuee's pack (drawn after the Thronglet sprite)
   pack(ctx, x, y, TW, TH, side) { const w = Math.max(5, Math.round(TW * 0.55)), h = Math.round(w * 0.9), px = Math.round(x - side * TW * 0.42 - w / 2), py = Math.round(y - TH * 0.62);

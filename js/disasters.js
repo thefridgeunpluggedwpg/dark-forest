@@ -15,13 +15,13 @@ export const MIN_VILLAGES = 8, MAX_VILLAGES = 14, EXTRA_CAP = 12; // extras bud 
 export const ERUPT = { WARN: 160, ERUPT: 720, CLEAR: 320 };
 export const GOD_COOL = 150; // v0.14.1 God-menu disaster buttons: ~15 s at 1x after a god-made disaster starts or ends before that button works again (no spamming)
 export const COAST_MAX = 60, INLAND_MIN = 80; // tiles from the sea: hurricanes only hit villages this close to the coast, tornadoes only ones this far inland
-export const STORM = { WARN: 120, tornado: 300, hurricane: 400 }; // short enough that the repair rush happens in daylight
+export const STORM = { WARN: 120, tornado: 500, hurricane: 800 }; // v0.14.5: slower, longer crossings so you can watch them travel (~50 s tornado / ~80 s hurricane at 1x); repairs still pause at dusk
 // v0.14.2 tunable damage: R = smash radius in tiles (village palisade is RING_R=11). pr = chance each in-range segment is hit.
 // nb = blocks knocked off a segment (walls are 2–3 high, so 3 flattens a cell). cap is a safety ceiling, not a target.
 // VULN.DELAY = ticks the village stays exposed after the first hit before the repair rush can start (360 ticks = 36s at 1x / 0.30 day).
 export const STORM_DMG = {
   tornado:   { R: 22, pr: 1.00, nb: 3, cap: 999 },
-  hurricane: { R: 40, pr: 0.95, nb: 3, cap: 999 },
+  hurricane: { R: 64, pr: 0.95, nb: 3, cap: 999 }, // v0.14.5: R 40 -> 64, a huge system (about a quarter of the map across)
   volcano:   { prNear: 1.00, prFar: 0.90, nbNear: 3, nbFar: 2, extraR: 8 },
   wreck:     { R: 24, pr: 1.00, nb: 3, cap: 999 }, // god-mode Wreck village — guaranteed full-ring smash
 };
@@ -58,7 +58,7 @@ export const DisasterMixin = {
     this.emit('settle', `🏕 New settlement: ${tr.name}`, tr.cx, tr.cz); return tr; },
   // ---------- scheduler ----------
   disasterTick() {
-    if (this.nextEruption == null) { this.nextEruption = this.dayTick(3 + Math.floor(this.r() * 3), 0.3 + this.r() * 0.12); this.nextStorm = this.dayTick(2 + Math.floor(this.r() * 2), 0.24 + this.r() * 0.1); if (Math.abs(this.nextStorm - this.nextEruption) < DAYT * 0.6) this.nextStorm += DAYT; }
+    if (this.nextEruption == null) { this.nextEruption = this.dayTick(3 + Math.floor(this.r() * 3), 0.3 + this.r() * 0.12); this.nextStorm = this.tick + 140 + Math.floor(this.r() * 100); if (Math.abs(this.nextStorm - this.nextEruption) < DAYT * 0.6) this.nextStorm += DAYT; }
     if (!this.erupt && this.tick >= this.nextEruption) { if (this.wx || this.tod > 0.5) this.nextEruption = this.dayTick(this.day + 1, 0.3 + this.r() * 0.12); else this.startEruption(); } // daytime only, so the evacuation is readable
     if (!this.wx && this.tick >= this.nextStorm) { if (this.erupt || this.tod > 0.5) this.nextStorm = this.dayTick(this.day + 1, 0.24 + this.r() * 0.1); else this.startStorm(); }
     if (this.erupt) this.eruptTick();
@@ -117,8 +117,8 @@ export const DisasterMixin = {
     let T = targetId != null ? this.tribes[targetId] : null;
     if (!T) { const srt = all.slice().sort(kind === 'hurricane' ? (a, b) => a.coastD - b.coastD : (a, b) => dist(a.cx, a.cz, 256, 256) - dist(b.cx, b.cz, 256, 256)); T = srt[(this.r() * Math.min(kind === 'hurricane' ? 2 : 3, srt.length)) | 0]; }
     let S;
-    if (kind === 'tornado') { let sx = T.cx, sz = T.cz; for (let k = 0; k < 40; k++) { const a = this.r() * 6.283, x = T.cx + Math.cos(a) * 42, z = T.cz + Math.sin(a) * 42; if (x > 10 && z > 10 && x < W - 10 && z < D - 10 && !this.w.water[(z | 0) * W + (x | 0)] && this.w.region[(z | 0) * W + (x | 0)] !== RG.SEA) { sx = x; sz = z; break; } }
-      S = { kind, phase: 'warn', start: this.tick, R: STORM_DMG.tornado.R, sx, sz, x: sx, z: sz, tx: T.cx, tz: T.cz, target: T.id, dur: STORM.tornado, hit: {}, seed: this.r() * 100 }; }
+    if (kind === 'tornado') { let sx = T.cx, sz = T.cz; for (let k = 0; k < 40; k++) { const a = this.r() * 6.283, x = T.cx + Math.cos(a) * 75, z = T.cz + Math.sin(a) * 75; if (x > 10 && z > 10 && x < W - 10 && z < D - 10 && !this.w.water[(z | 0) * W + (x | 0)] && this.w.region[(z | 0) * W + (x | 0)] !== RG.SEA) { sx = x; sz = z; break; } }
+      S = { kind, phase: 'warn', start: this.tick, R: STORM_DMG.tornado.R, sx, sz, x: sx, z: sz, tx: T.cx, tz: T.cz, target: T.id, dur: STORM.tornado, hit: {}, seed: this.r() * 100, qmax: 2 }; }
     else { const a = Math.atan2(T.cz - 256, T.cx - 256), rad = dist(T.cx, T.cz, 256, 256) + 14, sg = this.r() < 0.5 ? 1 : -1;
       S = { kind, phase: 'warn', start: this.tick, R: STORM_DMG.hurricane.R, rad, a0: a - 0.42 * sg, a1: a + 0.42 * sg, target: T.id, dur: STORM.hurricane, hit: {}, seed: this.r() * 100 }; S.x = 256 + Math.cos(S.a0) * (rad + 30); S.z = 256 + Math.sin(S.a0) * (rad + 30); }
     this.wx = S; this.lastStorm = kind; this.stats.bigStorms = (this.stats.bigStorms || 0) + 1;
@@ -126,11 +126,12 @@ export const DisasterMixin = {
     this.log(kind === 'tornado' ? `⚠ The sky over ${T.name} turns green-black and starts to spin. A tornado is forming!` : `⚠ Dark spiral clouds gather out at sea. A hurricane is heading for ${where}!`, 'disaster');
     this.emit(kind + '-warn', kind === 'tornado' ? `🌪 Tornado warning near ${T.name}!` : `🌀 Hurricane approaching ${where}!`, S.x, S.z); return S; },
   stormTick() { const S = this.wx, el = this.tick - S.start;
-    if (S.phase === 'warn') { if (el < STORM.WARN) return; S.phase = 'active'; const T = this.tribes[S.target];
+    if (S.phase === 'warn') { if (el < (S.warn ?? STORM.WARN)) return; S.phase = 'active'; const T = this.tribes[S.target];
       this.log(S.kind === 'tornado' ? `🌪 A tornado touches down and churns toward ${T ? T.name : 'the villages'}!` : `🌀 The hurricane slams into the coast${T ? ' near ' + T.name : ''}!`, 'disaster');
       this.emit(S.kind, S.kind === 'tornado' ? `🌪 Tornado touching down near ${T ? T.name : 'a village'}!` : `🌀 Hurricane hits the coast${T ? ' near ' + T.name : ''}!`, S.x, S.z); }
-    const p = (el - STORM.WARN) / S.dur;
-    if (S.kind === 'tornado') { const q = p * 2.5, dx = S.tx - S.sx, dz = S.tz - S.sz, L = Math.hypot(dx, dz) || 1, wob = Math.sin(p * 11 + S.seed) * 3.5; S.x = S.sx + dx * q - dz / L * wob; S.z = S.sz + dz * q + dx / L * wob; }
+    const p = Math.max(0, (el - (S.warn ?? STORM.WARN)) / S.dur);
+    if (S.lin) { S.x = S.sx + (S.tx - S.sx) * p + Math.sin(p * 9 + S.seed) * (S.kind === 'tornado' ? 5 : 3) * Math.min(1, p * 4); S.z = S.sz + (S.tz - S.sz) * p + Math.cos(p * 7 + S.seed) * (S.kind === 'tornado' ? 5 : 3) * Math.min(1, p * 4); } // v0.14.5 placed storms drift in a straight-ish line from where you dropped them
+    else if (S.kind === 'tornado') { const q = p * (S.qmax || 2.5), dx = S.tx - S.sx, dz = S.tz - S.sz, L = Math.hypot(dx, dz) || 1, wob = Math.sin(p * 11 + S.seed) * 6; S.x = S.sx + dx * q - dz / L * wob; S.z = S.sz + dz * q + dx / L * wob; }
     else { const a = S.a0 + (S.a1 - S.a0) * p, rr = S.rad + 30 * Math.max(0, 1 - p * 3) + 4 * Math.sin(p * 7 + S.seed); S.x = 256 + Math.cos(a) * rr; S.z = 256 + Math.sin(a) * rr; }
     S.x = Math.max(4, Math.min(W - 4, S.x)); S.z = Math.max(4, Math.min(D - 4, S.z));
     const cfg = STORM_DMG[S.wreck ? 'wreck' : S.kind] || STORM_DMG.tornado;
@@ -148,7 +149,7 @@ export const DisasterMixin = {
           if (n > h) { if (!h) this.log(`${S.kind === 'tornado' ? 'The tornado' : 'Hurricane winds'} ${S.kind === 'tornado' ? 'rips through' : 'batter'} the walls of ${tr.name}!`, 'disaster'); S.hit[tr.id] = n; if (n) this.markVulnerable(tr, S.kind); } } }
         if (!(S.hitBld && S.hitBld[tr.id])) { const b = this.smashBuildings(tr, S.kind, S.x, S.z, S.R, pr); if (b) (S.hitBld || (S.hitBld = {}))[tr.id] = b; } }
       // repairs wait for the vulnerable window (repairDueTick); don't start them the moment the storm drifts off
-      for (const e of this.ents) { if (!e.alive || e.held || e.inHut || e.inMansion || e.hideout || e.kind === 'p' || e.kind === 'm') continue; const d = dist(e.x, e.z, S.x, S.z); if (d > S.R + 2) continue;
+      for (const e of this.ents) { if (!e.alive || e.held || e.inHut || e.inMansion || e.hideout || e.kind === 'p' || e.kind === 'm') continue; const d = dist(e.x, e.z, S.x, S.z); if (d > (S.kind === 'hurricane' ? 42 : S.R + 2)) continue; // v0.14.5: the bigger hurricane keeps the same lethal radius as before (40)
         if (e.kind === 't') { e.fear = 100; if (!e.evac && (!e.act || e.act.type !== 'flee')) { const a = Math.atan2(e.z - S.z, e.x - S.x); e.act = { type: 'flee', x: e.x + Math.cos(a) * 12, z: e.z + Math.sin(a) * 12, t: 30 }; }
           e.hp -= S.kind === 'tornado' ? 1.4 : 0.4; if (e.hp <= 0) this.die(e, `${e.name}${this.ofV(e)} was swept away by the ${S.kind}.`); } } }
     if (p >= 1) this.endStorm(); },
@@ -157,7 +158,7 @@ export const DisasterMixin = {
     for (const tr of hit) { if (tr.evacuated != null) { tr.dmgCause = tr.dmgCause || S.kind; continue; } if (!tr.dmgCause) tr.dmgCause = S.kind; }
     this.emit(S.kind + '-end', hit.length ? `⚠ ${hit.map(t => t.name).join(', ')} left with walls down after the ${S.kind}` : `The ${S.kind} has passed`, S.x, S.z);
     if (S.god) (this.godCool || (this.godCool = {})).storm = this.tick + GOD_COOL;
-    this.wx = null; this.nextStorm = this.dayTick(this.day + 3 + Math.floor(this.r() * 3), 0.24 + this.r() * 0.1);
+    this.wx = null; this.nextStorm = this.dayTick(this.day + 1 + Math.floor(this.r() * 2), 0.2 + this.r() * 0.18); // v0.14.5: a natural storm every 1-2 days (was 3-5)
     if (this.erupt) this.nextStorm += DAYT; },
   // knock up to n blocks off the top of a wall cell; the debris is salvaged into the village stock so the repair can start straight away
   hitWall(tr, c, n) { const w = this.w, g = w.ground[c.z * W + c.x]; let did = 0;
@@ -235,6 +236,18 @@ export const DisasterMixin = {
     const S = this.startStorm(kind, T.id); if (!S) return { ok: false, why: 'The sky would not turn' }; S.god = true; gc.storm = this.tick + GOD_COOL; this.stats.godDisasters = (this.stats.godDisasters || 0) + 1;
     this.log(kind === 'tornado' ? `🌪 A god's hand spun up a tornado over ${T.name}.` : `🌀 A god's hand stirred a hurricane off the coast near ${T.name}.`, 'god');
     return { ok: true, target: T.name, id: T.id, x: T.cx, z: T.cz, coastD: T.coastD }; },
+  // v0.14.5: drop a tornado or hurricane exactly where you tap. It forms there (short warning swirl), then drifts across the map toward the nearest village (or a random way) and damages whatever it crosses.
+  godPlaceStorm(kind, x, z) { if (kind !== 'hurricane' && kind !== 'tornado') return { ok: false, why: 'Unknown disaster' };
+    const st = this.godDisasterState(kind); if (!st.ready) return { ok: false, why: st.why };
+    if (!(x >= 4 && z >= 4 && x <= W - 4 && z <= D - 4)) return { ok: false, why: 'Tap a spot on the island map' };
+    const vil = this.villages().filter(t => t.evacuated == null).sort((a, b) => dist(a.cx, a.cz, x, z) - dist(b.cx, b.cz, x, z)), near = vil[0];
+    const reach = kind === 'hurricane' ? 190 : 110; let a = this.r() * 6.283; if (near && dist(near.cx, near.cz, x, z) < 170) a = Math.atan2(near.cz - z, near.cx - x) + (this.r() - 0.5) * 0.5; // aim roughly at the closest village so the drop does something
+    const L = reach, tx = Math.max(6, Math.min(W - 6, x + Math.cos(a) * L)), tz = Math.max(6, Math.min(D - 6, z + Math.sin(a) * L));
+    const S = { kind, phase: 'warn', start: this.tick, warn: 40, lin: true, placed: true, god: true, R: STORM_DMG[kind].R, sx: x, sz: z, x, z, tx, tz, target: null, dur: kind === 'hurricane' ? STORM.hurricane : STORM.tornado, hit: {}, seed: this.r() * 100 };
+    this.wx = S; this.lastStorm = kind; this.stats.bigStorms = (this.stats.bigStorms || 0) + 1; this.stats.godDisasters = (this.stats.godDisasters || 0) + 1; this.godCool = this.godCool || {}; this.godCool.storm = this.tick + GOD_COOL;
+    this.log(kind === 'tornado' ? `🌪 A god's hand dropped a tornado onto the land.` : `🌀 A god's hand dropped a hurricane onto the map.`, 'god');
+    this.emit(kind + '-warn', kind === 'tornado' ? '🌪 A tornado is forming where you dropped it!' : '🌀 A hurricane is forming where you dropped it!', x, z);
+    return { ok: true, kind, x, z, tx, tz }; },
   // debug / test hooks (used by the headless tests and handy from the console)
   forceEruption() { if (this.erupt) return this.erupt; if (this.wx) this.wx = null; this.startEruption(); return this.erupt; },
   forceStorm(kind, targetId) { if (this.wx) return this.wx; this.startStorm(kind, targetId); return this.wx; },
