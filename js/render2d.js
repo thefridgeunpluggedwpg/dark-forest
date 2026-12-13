@@ -411,6 +411,7 @@ export class Renderer {
           const occN = o.h.occ ? o.h.occ.size : 0, hl = lit || occN > 0, col = '#' + o.tr.color.toString(16).padStart(6, '0'), c = this.S(`hut${o.h._st}${col}${hl}`, () => A.hut(o.h._st === 2, col, hl));
           draw(c, o.x, o.z, 0.5, 0.97);
           if (occN && cam.scale > 9) { this.hutTags.push([o.x * P, o.z * P - c.height - 2, occN]); }
+          if (o.h.unbarred && o.h.door) { const pu = 0.75 + 0.25 * Math.sin(t * 5); glow.push([o.h.door.x + 0.5, o.h.door.z + 0.3, 1.5 * pu, 'warm']); glow.push([o.h.door.x + 0.5, o.h.door.z + 0.6, 1.1 * pu, 'red']); lights.push([o.h.door.x + 0.5, o.h.door.z + 0.4, 3.2, 'warm', 0.7]); } // v0.15.0 The Whisper: an unbarred door spills firelight into the night
           if (Math.random() < dt * 2.2) this.parts.push({ k: 'smoke', x: o.x + 0.62, z: o.z - 3.5, vx: 0.25, vz: -0.35, life: 3.2, ph: Math.random() * 6 });
           if (lit) { lights.push([o.x - 1, o.z - 0.9, 2.6, 'warm', 0.6]); lights.push([o.x + 0.8, o.z - 0.9, 2.6, 'warm', 0.6]); } break; }
         case 'wall': case 'gate': this.drawWall(ctx, o, t); break;
@@ -656,6 +657,7 @@ export class Renderer {
     const N = 4; for (let i = 0; i < N; i++) { const f0 = E * i / N, f1 = E * (i + 1) / N, tip = 1 - (i + 0.5) / N; d(f0, f1 + 0.003, 0, Math.sin(t * 6 + e.id * 1.3 + i * 0.3) * earA * tip * tip); }
     }
     ctx.restore();
+    if (e.charmed != null && e.alive && night > 0.3 && !e.inHut) { for (const ex of [0.44, 0.56]) glow.push([(x + (ex - 0.5) * TW * flip) / P, (y - hop - TH * 0.62) / P, 0.09, 'red']); this.eyes.push([x, y - hop - TH * 0.62, TW * 0.9, flip]); } // v0.15.0 The Whisper: a charmed Thronglet's faint red eyes
     // v0.14: guard sprite already wears helm + sword, so no drawn guardGear on top
     let rk = null; for (const kk in e.inv) if (e.inv[kk] > 0 && (!rk || e.inv[kk] > e.inv[rk])) rk = kk;
     if (rk && e.alive && !sleep) { const ic = this.S('it_' + rk, () => A.item(rk)); ctx.drawImage(ic, x + flip * TW * 0.55 - 3, y - hop - TH * 0.42 - 3, 6, 6); }

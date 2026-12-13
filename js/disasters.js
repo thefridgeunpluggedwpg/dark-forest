@@ -60,7 +60,7 @@ export const DisasterMixin = {
   disasterTick() {
     if (this.nextEruption == null) { this.nextEruption = this.dayTick(3 + Math.floor(this.r() * 3), 0.3 + this.r() * 0.12); this.nextStorm = this.tick + 140 + Math.floor(this.r() * 100); if (Math.abs(this.nextStorm - this.nextEruption) < DAYT * 0.6) this.nextStorm += DAYT; }
     if (!this.erupt && this.tick >= this.nextEruption) { if (this.wx || this.tod > 0.5) this.nextEruption = this.dayTick(this.day + 1, 0.3 + this.r() * 0.12); else this.startEruption(); } // daytime only, so the evacuation is readable
-    if (!this.wx && this.tick >= this.nextStorm) { if (this.erupt || this.tod > 0.5) this.nextStorm = this.dayTick(this.day + 1, 0.24 + this.r() * 0.1); else this.startStorm(); }
+    if (!this.wx && !this.stormArmed && this.tick >= this.nextStorm) { /* v0.15.0: never start a natural storm while the player is aiming one */ if (this.erupt || this.tod > 0.5) this.nextStorm = this.dayTick(this.day + 1, 0.24 + this.r() * 0.1); else this.startStorm(); }
     if (this.erupt) this.eruptTick();
     if (this.wx) this.stormTick();
     this.repairDueTick(); },
@@ -237,9 +237,17 @@ export const DisasterMixin = {
     this.log(kind === 'tornado' ? `🌪 A god's hand spun up a tornado over ${T.name}.` : `🌀 A god's hand stirred a hurricane off the coast near ${T.name}.`, 'god');
     return { ok: true, target: T.name, id: T.id, x: T.cx, z: T.cz, coastD: T.coastD }; },
   // v0.14.5: drop a tornado or hurricane exactly where you tap. It forms there (short warning swirl), then drifts across the map toward the nearest village (or a random way) and damages whatever it crosses.
+  // v0.15.0 storm tap-spawn zones (the same rules the God buttons and natural storms use to pick villages):
+  // hurricane = over the sea or the coast (within COAST_MAX tiles of open sea); tornado = inland land (at least INLAND_MIN tiles from the sea).
+  stormZone(kind, x, z) { if (!(x >= 4 && z >= 4 && x <= W - 4 && z <= D - 4)) return { ok: false, why: 'Tap a spot on the island map' };
+    const sea = this.w.region[(z | 0) * W + (x | 0)] === RG.SEA;
+    if (kind === 'hurricane') { if (sea || this.coastDist(x, z) <= COAST_MAX) return { ok: true }; return { ok: false, why: 'Hurricanes only form over the sea or the coast. Tap nearer the shore' }; }
+    if (sea) return { ok: false, why: 'Tornadoes only touch down on land. Tap inland' };
+    if (this.coastDist(x, z) < INLAND_MIN) return { ok: false, why: 'Tornadoes only touch down inland. Tap further from the sea' };
+    return { ok: true }; },
   godPlaceStorm(kind, x, z) { if (kind !== 'hurricane' && kind !== 'tornado') return { ok: false, why: 'Unknown disaster' };
     const st = this.godDisasterState(kind); if (!st.ready) return { ok: false, why: st.why };
-    if (!(x >= 4 && z >= 4 && x <= W - 4 && z <= D - 4)) return { ok: false, why: 'Tap a spot on the island map' };
+    const zone = this.stormZone(kind, x, z); if (!zone.ok) return { ok: false, why: zone.why, zone: true }; // v0.15.0: a tap outside the weather's zone spawns nothing
     const vil = this.villages().filter(t => t.evacuated == null).sort((a, b) => dist(a.cx, a.cz, x, z) - dist(b.cx, b.cz, x, z)), near = vil[0];
     const reach = kind === 'hurricane' ? 190 : 110; let a = this.r() * 6.283; if (near && dist(near.cx, near.cz, x, z) < 170) a = Math.atan2(near.cz - z, near.cx - x) + (this.r() - 0.5) * 0.5; // aim roughly at the closest village so the drop does something
     const L = reach, tx = Math.max(6, Math.min(W - 6, x + Math.cos(a) * L)), tz = Math.max(6, Math.min(D - 6, z + Math.sin(a) * L));

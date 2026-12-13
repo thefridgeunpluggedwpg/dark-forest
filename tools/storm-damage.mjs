@@ -1,4 +1,4 @@
-// v0.14.5 headless check (also covers godPlaceStorm: tap-to-place storms): god-mode hurricane, tornado, volcano and Wreck village
+// v0.14.5 (+ v0.15.0 zone-checked taps) headless check (also covers godPlaceStorm: tap-to-place storms): god-mode hurricane, tornado, volcano and Wreck village
 // smash wall segments AND huts, set the vulnerable state, then repairs restore the ring.
 import { World, B, W } from '../js/world.js';
 import { Sim, DAY } from '../js/sim.js';
@@ -103,7 +103,8 @@ for (const kind of ['tornado', 'hurricane']) {
 // --- v0.14.5: tap-to-place storms (godPlaceStorm) dropped on a village must still smash walls AND huts ---
 for (const kind of ['tornado', 'hurricane']) {
   clearCool(s); finishWalls(s); morning(s);
-  const T = s.villages().filter(t => t.wall && t.wall.done)[0], hb = T.huts.length;
+  // v0.15.0: taps must be inside the weather's zone (hurricane = sea/coast, tornado = inland), so pick a walled village that suits
+  const T = s.villages().filter(t => t.wall && t.wall.done && s.stormZone(kind, t.cx + 3, t.cz - 2).ok)[0]; if (!T) { fail('no walled village in the ' + kind + ' zone'); continue; } const hb = T.huts.length;
   const r = s.godPlaceStorm(kind, T.cx + 3, T.cz - 2);
   console.log(`\n== placed ${kind} on ${T.name} ==`, r.ok ? JSON.stringify({ x: +r.x.toFixed(1), z: +r.z.toFixed(1) }) : r.why);
   if (!r.ok) { fail(`placed ${kind} failed: ${r.why}`); continue; }
@@ -123,7 +124,7 @@ clearCool(s); { const a = s.godPlaceStorm('tornado', 250, 250), b = s.godPlaceSt
 // --- Wreck village: park on selected/nearest and smash ---
 clearCool(s); finishWalls(s); morning(s);
 {
-  const T = s.villages().filter(t => t.wall && t.wall.done)[0];
+  const T = s.villages().filter(t => t.wall && t.wall.done && t.huts.length)[0] || s.villages().filter(t => t.wall && t.wall.done)[0]; // v0.15.0: aim at a walled village that still has huts (earlier drops can flatten the first one)
   const wreckHutsBefore = T.huts.length;
   const r = s.godDisaster('wreck', T.id, { x: T.cx, z: T.cz });
   console.log(`\n== god wreck ==`, r.ok ? `${r.target} via ${r.kind}` : r.why);

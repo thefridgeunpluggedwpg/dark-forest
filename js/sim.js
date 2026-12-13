@@ -2,16 +2,20 @@
 import { W, D, H, B, DEF, RG, mulberry32 } from './world.js';
 import { PenguinMixin, BEDROOMS } from './penguins.js';
 import { DisasterMixin } from './disasters.js';
+import { WhisperMixin, WHISPER } from './whisper.js';
+export { WHISPER };
 export { BEDROOMS };
 const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
 export const DAY = 1200, TPS = 10;
+// v0.15.0 vampire scaling (Kyler, Dec 12 2026: the Thronglets always build back up). Tunable for the balance harness.
+export const SC = { FLOOR_MIN: globalThis.DF_FMIN ?? 6, FLOOR_PER_V: globalThis.DF_FPV ?? 0.8, POP_PER_V: globalThis.DF_PPV ?? 5, POP_V_BASE: 48, TURN_DOOR: globalThis.DF_TD ?? 0.5, SOFT_POP: globalThis.DF_SOFT ?? 90 };
 const FOOD = ['berry', 'nut', 'crop'];
 // v0.11 village names: a nature-themed pool, shuffled deterministically per seed
 const VILLAGE_POOL = ['Mossbrook', 'Oakhollow', 'Fernreach', 'Ashgrove', 'Thornwick', 'Emberfall', 'Briarden', 'Duskmere', 'Willowend', 'Cinderpine', 'Fernhollow', 'Alderwade', 'Bramblecot', 'Hazelford', 'Rushmere', 'Larchwood', 'Sorrelgate', 'Birchwhistle', 'Nettlecombe', 'Elderglen', 'Rowanmoor', 'Sedgewater', 'Mistleford', 'Hollyshade', 'Juniper Hollow', 'Clovermead', 'Pinecairn', 'Bracken Dell', 'Lichenstone', 'Wrenbrook'];
 const TRIBE_NAMES = ['Mossbrook', 'Oakhollow', 'Fernreach', 'Ashgrove', 'Thornwick', 'Emberfall', 'Briarden', 'Duskmere', 'Willowend', 'Cinderpine'];
 const TRIBE_COLORS = [0x6fc3ff, 0xffb04a, 0x9be26a, 0xe27adf, 0xfff06a, 0xff6a6a, 0x6affd8, 0xc0a0ff, 0xffffff, 0xa0ff40];
 const VAMP_NAMES = ['Stefan', 'Vlad', 'Carmilla', 'Lucian', 'Mircea', 'Elisabeta', 'Dracul', 'Ilona', 'Radu', 'Mina', 'Bathory', 'Anca'];
-export const VAMP_CAP = (globalThis.DF_VCAP || 44), MANSION_CAP = 12; /* v0.14: coven cap 44 (was 36) */ /* v0.13: bigger coven (was 20); 12 rooms at 83 Kingsway, overflow sleeps in hideouts */
+export const VAMP_CAP = (globalThis.DF_VCAP || 64), /* v0.15.0: coven cap 64 (was 44) — Kyler: even maxed out the vampires never win */ MANSION_CAP = 12; /* v0.14: coven cap 44 (was 36) */ /* v0.13: bigger coven (was 20); 12 rooms at 83 Kingsway, overflow sleeps in hideouts */
 export const BAT_SPEED = 2.6;
 export const TRADE_SPEED = 0.8;
 // v0.11.1 a/an for every feed line: 'a Emberfall door' → 'an Emberfall door', 'A Oakhollow guard' → 'An Oakhollow guard'.
@@ -56,7 +60,7 @@ export class Sim {
   threat() { return Math.min(1, Math.max(0, (this.day - 1) / 16)); } /* v0.14: full threat by day 17 (was 25) */
   // v0.10 coven appetite: a nightly kill budget that shrinks as the Thronglets thin out, so the forest never empties
   nightKey() { return this.tod > 0.5 ? this.day : this.day - 1; }
-  killBudget() { const n = this.thronglets().length; const f = this.day <= 4 ? 36 : 40; return n < f ? 0 : Math.max(1, Math.min(KB_MAX, Math.round((n - f + 2) / KB_DIV))); /* v0.14: hungrier coven — lower floors, bigger nightly budget; the floor still stops it emptying the island */ /* v0.13: floors raised for the bigger starting population (8 villages); pop holds ~50+ */ }
+  killBudget() { const n = this.thronglets().length; const f = Math.max(SC.FLOOR_MIN, (this.day <= 4 ? 36 : 40) - Math.round(SC.FLOOR_PER_V * this.vamps().length)); /* v0.15.0: the 'never empty the island' floor now sinks as the coven grows (was a flat 36/40), so a big coven can actually win */ return n < f ? 0 : Math.max(1, Math.min(KB_MAX, Math.round((n - f + 2) / KB_DIV))); /* v0.14: hungrier coven — lower floors, bigger nightly budget; the floor still stops it emptying the island */ /* v0.13: floors raised for the bigger starting population (8 villages); pop holds ~50+ */ }
   sated() { return (this.nightKills && this.nightKills.k === this.nightKey() ? this.nightKills.n : 0) >= this.killBudget(); }
   isGuard(v) { if (!this.guardIds || this.tick - this.guardAt >= 20) { this.guardAt = this.tick; const vs = this.vamps().filter(o => o.name !== 'Stefan' && !o.batHome && !o.hideout).sort((a, b) => a.id - b.id), n = vs.length + 1, g = n >= 6 ? 3 : n >= 3 ? 2 : n >= 2 ? 1 : 0; this.guardIds = vs.slice(0, g).map(o => o.id); } return this.guardIds.includes(v.id); }
   // ===== v0.11 village guards: 1 (small village) or 2 (8+ members) Thronglets stand guard. The ONLY Thronglets who ever resist.
@@ -542,6 +546,8 @@ export class Sim {
     if (cross(0.72)) this.dusk();
     if (cross(0.79)) this.nightfall();
     if (cross(0.24)) this.dawn();
+    if (cross(WHISPER.T_WHISPER)) this.whisperNight(); /* v0.15.0 The Whisper */
+    this.whisperTick();
     for (const g of this.w.gates.values()) if (g.open > 0) g.open--;
     if (this.tick % 60 === 0) for (const tr of this.tribes) if (tr.alive) this.planTribe(tr);
     if (this.tick % 20 === 0) this.updateNodesAndFarms();
@@ -586,7 +592,7 @@ export class Sim {
   }
   shelterCount() { let inHut = 0, inWalls = 0, hidden = 0, out = 0; for (const e of this.thronglets()) { if (e.tribe == null) continue; if (e.inHut) inHut++; else if (this.safeAt(e.x, e.z)) inWalls++; else if (e.hidden) hidden++; else out++; } return { inHut, inWalls, hidden, out }; }
   nightfall() {
-    const vs = this.vamps(); const want = Math.max(1, Math.round(Math.min(VAMP_CAP, 2 + this.day + Math.floor(this.day / 3)) * this.ease())); // v0.13: faster coven growth
+    const vs = this.vamps(); const want = Math.max(1, Math.round(Math.min(VAMP_CAP, 2 + this.day + Math.floor(this.day / 3) + Math.floor(Math.max(0, this.thronglets().length - SC.POP_V_BASE) / SC.POP_PER_V)) * this.ease())); /* v0.15.0: the coven also grows with the Thronglet population (+1 per 5 above 48) */ // v0.13: faster coven growth
     const arrivals = Math.min(this.day >= 6 ? 3 : 2, want - vs.length, VAMP_CAP - vs.length);
     for (let k = 0; k < arrivals; k++) { const Dp = this.doorPt(), sp = this.nearWalk({ kind: 'v' }, Dp.x + this.rnd(-1.5, 1.5), Dp.z + 1 + this.rnd(0, 1.5), 12) || { x: Dp.x, z: Dp.z + 1 }; const v = this.spawnVampire(sp.x, sp.z); // v0.12.1: arrive on walkable ground at the red door, not inside the house
       this.log(v.name === 'Stefan' ? `The red door of 83 Kingsway creaks open. Stefan, the vampire, wakes hungry.` : `${v.name} arrives at 83 Kingsway to hunt beside Stefan.`, 'vamp'); }
@@ -596,6 +602,7 @@ export class Sim {
   }
   dawn() {
     this.guardDay(); /* v0.12.2 reputation trickle for guards on duty */
+    this.whisperDawn(); /* v0.15.0: discover last night's door-opener */
     for (const e of this.thronglets()) { e.lockedOut = false; e.ateEve = false; }
     if (this.vamps().some(v => v.name === 'Stefan' && v.alive)) this.log(`At dawn, Stefan retreated to 83 Kingsway${this.storm ? ' as the storm blew itself out' : ''}${this.volcanoErupt ? ' as the volcano quieted' : ''}.`, 'vamp'); this.storm = false; this.lowPlan(); this.sendMigrants(); this.settlePlan(); /* v0.14 new settlements + minimum 8 villages */
     for (const tr of this.tribes) {
@@ -604,7 +611,7 @@ export class Sim {
       if (chief && chief.id !== tr.chief) { tr.chief = chief.id; this.log(`${chief.name} is now the most respected voice in ${tr.name}.`, 'tribe'); }
       let births = 0; const pop = this.thronglets().length;
       const bcap = pop < 60 ? 4 : pop < BC2 ? 2 : 1; /* v0.13: bigger island, bigger families; v0.14: smaller families once the island is crowded (was 3) — the coven's terror keeps big families rare */
-      while (tr.evacuated == null && births < bcap && tr.stock.food >= m.length * 2 + 6 && m.length + births < tr.huts.reduce((a, h) => a + this.hutCap(h), 0) && pop + births < 200) {
+      while (tr.evacuated == null && births < bcap && tr.stock.food >= m.length * 2 + 6 && m.length + births < tr.huts.reduce((a, h) => a + this.hutCap(h), 0) && pop + births < 200 && !(pop > SC.SOFT_POP && this.r() < Math.min(0.85, (pop - SC.SOFT_POP) / 40)) /* v0.15.0 soft cap: births thin out above 90 */) {
         if (m.length < 2) break; const a = m[this.rnd(m.length) | 0], b = m.filter(o => o !== a)[this.rnd(m.length - 1) | 0]; const mut = k => Math.max(0, Math.min(1, (a.traits[k] + b.traits[k]) / 2 + (this.r() - 0.5) * 0.3));
         const c = this.spawnThronglet(tr.cx + this.rnd(-2, 2), tr.cz + this.rnd(-2, 2), { greed: mut('greed'), loyalty: mut('loyalty'), bravery: mut('bravery'), social: mut('social') });
         this.join(c, tr); tr.stock.food -= 6; births++; this.stats.births++; this.assignHomes(tr);
@@ -837,10 +844,10 @@ export class Sim {
         if (this.moveTo(e, T.cx + 0.5, T.cz + 2, 0.22, 2.5) || (e.stuck > 60 && dist(e.x, e.z, T.cx, T.cz) < RING_R + 3)) {
           e.asked.add(T.id); this.stats.petitions = (this.stats.petitions || 0) + 1; const m = this.members(T); let op = 0; for (const o of m) op += o.op.get(e.id) || 0; op = m.length ? op / m.length : 0;
           const beds = T.huts.reduce((q, h) => q + this.hutCap(h), 0) - m.length, food = T.stock.food / Math.max(1, m.length);
-          const reasonPen = { hoard: 30, attack: 25, abandon: 15 }[e.exReason] || 10;
+          const reasonPen = { hoard: 30, attack: 25, abandon: 15, opener: WHISPER.REASON_PEN }[e.exReason] || 10;
           const score = 28 + op + (e.exRep || 0) * 0.35 - reasonPen + (beds > 0 ? 12 : T.wall && T.wall.done ? -4 : -14) + (food >= 3 ? 10 : food >= 1 ? 0 : -15) + (e.traits.bravery - 0.5) * 10 + this.rnd(-10, 10);
-          const why = { hoard: 'a hoarder', attack: 'violent', abandon: 'one who abandons others', fired: 'a fired penguin' }[e.exReason] || 'cast out';
-          if (score > 0) { this.join(e, T); e.exile = false; e.banishing = false; e.refusedAll = false; e.home = null; this.assignHomes(T); this.stats.adopted = (this.stats.adopted || 0) + 1; e.act = null;
+          const why = { hoard: 'a hoarder', attack: 'violent', abandon: 'one who abandons others', fired: 'a fired penguin', opener: 'the one who unbarred a door to the vampires' }[e.exReason] || 'cast out';
+          if (score > 0) { this.join(e, T); e.adoptedDay = this.day; e.exile = false; e.banishing = false; e.refusedAll = false; e.home = null; this.assignHomes(T); this.stats.adopted = (this.stats.adopted || 0) + 1; e.act = null;
             this.log(`${T.name} took in exile ${e.name}${beds > 0 ? ' and gave ' + (e.id % 2 ? 'her' : 'him') + ' a bed' : ''}. ${e.name} is safe again.`, 'tribe'); }
           else { this.stats.refused = (this.stats.refused || 0) + 1; e.act = null;
             this.log(`${T.name} turned exile ${e.name} away${beds <= 0 ? ': no beds to spare' : food < 1 ? ': their stores are thin' : `; word had reached them that ${e.name} was ${why}`}.`, 'exile'); }
@@ -941,6 +948,7 @@ export class Sim {
     if (this.safeAt(nx, nz) && !this.safeAt(v.x, v.z)) { v.bat = false; return this.moveTo(v, tx, tz, 0.4); }
     v.bat = true; v.x = Math.max(1, Math.min(W - 2, nx)); v.z = Math.max(1, Math.min(D - 2, nz)); v.dir = Math.atan2(dx, dz); v.walk += k; v.path = null; return d < 1; }
   updateV(v) {
+    if (v.door && this.doorVamp(v)) return; /* v0.15.0 The Whisper: an unbarred door */
     if (v.raidFly && !(this.vampNight() && /flying to raid/.test(v.state))) v.raidFly = false;
     const m = this.w.mansion, tod = this.tod; let night = this.vampNight() && !(tod > 0.15 + 0.04 * this.threat() && tod < 0.5);
     if (night && tod < 0.5 && (this.tick + v.id) % 5 === 0) v.shD = this.shelterDist(v); if (night && tod < 0.5 && (0.215 - tod) * DAY < (v.shD || 0) / BAT_SPEED + 45) night = false; // far from shelter: head back early
@@ -1126,4 +1134,4 @@ export class Sim {
   godSpawn(x, z) { const e = this.spawnThronglet(x, z); this.log(`A god placed a new Thronglet, ${e.name}, ${this.placeName(x, z)}.`, 'god'); return e; }
 }
 
-Object.assign(Sim.prototype, PenguinMixin, DisasterMixin);
+Object.assign(Sim.prototype, PenguinMixin, DisasterMixin, WhisperMixin);

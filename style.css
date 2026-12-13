@@ -83,3 +83,7 @@ html,body{overscroll-behavior:none;overflow:hidden;position:fixed;inset:0;-webki
 #godDis button.fired{animation:dfFire .5s ease-out}@keyframes dfFire{0%{box-shadow:0 0 0 0 rgba(255,140,40,.9)}100%{box-shadow:0 0 0 10px rgba(255,140,40,0)}}
 
 #godDis button.placing{background:rgba(60,110,150,.55);box-shadow:0 0 0 2px #9fd0ff inset;animation:dfPlacing 1s ease-in-out infinite}@keyframes dfPlacing{50%{box-shadow:0 0 0 2px #fff inset,0 0 10px 2px rgba(159,208,255,.8)}}
+
+/* v0.15.0 storm tap-spawn toast (invalid zone) */
+#dfToast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:86vw;padding:8px 14px;border-radius:14px;background:rgba(28,18,30,.92);color:#ffe9c8;font-size:13px;line-height:1.3;text-align:center;z-index:60;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.4);transition:opacity .25s;user-select:none;-webkit-user-select:none}
+#dfToast.hidden{opacity:0}
